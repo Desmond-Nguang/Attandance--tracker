@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>AI Smart Attendance System</title>
+
+<style>
+    body {
+        font-family: Arial, sans-serif;
+        background: #f4f6f9;
+        margin: 0;
+        padding: 0;
+        text-align: center;
+    }
+
+    header {
+        background: #2c3e50;
+        color: white;
+        padding: 20px;
+    }
+
+    .container {
+        width: 80%;
+        margin: auto;
+        margin-top: 20px;
+    }
+
+    input, button {
+        padding: 10px;
+        margin: 5px;
+        font-size: 16px;
+    }
+
+    button {
+        background: #3498db;
+        color: white;
+        border: none;
+        cursor: pointer;
+        border-radius: 5px;
+    }
+
+    button:hover {
+        background: #2980b9;
+    }
+
+    button:disabled {
+        background: #95a5a6;
+        cursor: not-allowed;
+    }
+
+    .reset-btn {
+        background: #e74c3c;
+    }
+
+    .reset-btn:hover {
+        background: #c0392b;
+    }
+
+    .override-btn {
+        background: #f39c12;
+    }
+    
+    .override-btn:hover {
+        background: #d68910;
+    }
+
+    .delete-btn {
+        background: #e74c3c;
+        padding: 5px 10px;
+        font-size: 14px;
+    }
+
+    .delete-btn:hover {
+        background: #c0392b;
+    }
+
+    .dashboard {
+        display: flex;
+        justify-content: center;
+        gap: 30px;
+        margin-top: 20px;
+    }
+
+    .card {
+        background: white;
+        padding: 20px;
+        width: 150px;
+        box-shadow: 0 0 10px rgba(0,0,0,0.1);
+        border-radius: 8px;
+    }
+
+    table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 20px;
+        background: white;
+        box-shadow: 0 0 10px rgba(0,0,0,0.1);
+    }
+
+    th, td {
+        border: 1px solid #ddd;
+        padding: 12px;
+    }
+
+    th {
+        background: #2c3e50;
+        color: white;
+    }
+
+    .ai-box {
+        background: #ecf0f1;
+        padding: 15px;
+        margin-top: 20px;
+        border-radius: 8px;
+        border-left: 5px solid #3498db;
+    }
+</style>
+</head>
+
+<body>
+
+<header>
+    <h1>AI Smart Attendance Tracker</h1>
+    <p>School Activity Attendance System</p>
+</header>
+
+<div class="container">
+
+    <h2>Student Check-In</h2>
+
+    <input type="text" id="studentName" placeholder="Student Name">
+    <input type="text" id="studentID" placeholder="Student ID">
+    <br>
+    <button id="checkInBtn" onclick="checkIn()">Check In</button>
+    <button class="override-btn" onclick="teacherOverride()">Teacher Override</button>
+    <button class="reset-btn" onclick="resetClass()">Reset Class</button>
+
+    <div class="dashboard">
+        <div class="card">
+            <h3>Total</h3>
+            <p id="total">0</p>
+        </div>
+        <div class="card">
+            <h3>Present</h3>
+            <p id="present">0</p>
+        </div>
+        <div class="card">
+            <h3>Absent</h3>
+            <p id="absent">0</p>
+        </div>
+    </div>
+
+    <h2>Attendance List</h2>
+
+    <table>
+        <thead>
+            <tr>
+                <th>Name</th>
+                <th>Student ID</th>
+                <th>Time</th>
+                <th>Status</th>
+                <th>Assigned PIN</th>
+                <th>Action</th>
+            </tr>
+        </thead>
+        <tbody id="attendanceTable">
+        </tbody>
+    </table>
+
+    <div class="ai-box">
+        <h3>AI Insight</h3>
+        <p id="aiInsight">Waiting for data...</p>
+    </div>
+
+</div>
+
+<script>
+    // 讲师万能密码 (用于各种特权操作)
+    const TEACHER_MASTER_PIN = "8888"; 
+    
+    // UTS 校园的中心 GPS 坐标
+    const UTS_LAT = 2.3411; 
+    const UTS_LON = 111.8433;
+    const MAX_DISTANCE_KM = 1.0; 
+
+    let students = JSON.parse(localStorage.getItem("attendance")) || [];
+
+    let studentDatabase = [
+        { id: "BCS25090019", name: "Desmond Nguang Sie Fu", role: "teacher" }, 
+        { id: "BCS26020002", name: "Dominic Ling", role: "student" },
+        { id: "BCS26020021", name: "TIONG KUNG YUNG", role: "student" },
+        { id: "BCS25090017", name: "LAWRENCE LEE", role: "student" },
+        { id: "TEST001", name: "Student A", role: "student" },
+        { id: "TEST002", name: "Student B", role: "student" }
+    ];
+
+    function saveData() {
+        localStorage.setItem("attendance", JSON.stringify(students));
+    }
+
+    function getDistance(lat1, lon1, lat2, lon2) {
+        let R = 6371; 
+        let dLat = (lat2 - lat1) * Math.PI / 180;
+        let dLon = (lon2 - lon1) * Math.PI / 180;
+        let a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+                Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon/2) * Math.sin(dLon/2);
+        let c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+        return R * c; 
+    }
+
+    // ==========================================
+    // 正常学生签到流程 (GPS + 同学 PIN 码)
+    // ==========================================
+    function checkIn() {
+        let name = document.getElementById("studentName").value;
+        let id = document.getElementById("studentID").value;
+
+        if(name === "" || id === "") {
+            alert("Please enter name and student ID");
+            return;
+        }
+
+        let validStudent = studentDatabase.find(
+            s => s.id.toLowerCase() === id.trim().toLowerCase() &&
+                 s.name.toLowerCase() === name.trim().toLowerCase()
+        );
+
+        if(!validStudent) {
+            alert("Student not found in database. Please check spelling and ID.");
+            return;
+        }
+
+        let existing = students.find(s => s.id === validStudent.id);
+        if(existing) {
+            alert("User already checked in!");
+            return;
+        }
+
+        if (navigator.geolocation) {
+            let btn = document.getElementById("checkInBtn");
+            let originalText = btn.innerText;
+            btn.innerText = "📍 Verifying Location...";
+            btn.disabled = true; 
+
+            navigator.geolocation.getCurrentPosition(
+                function(position) {
+                    btn.innerText = originalText;
+                    btn.disabled = false;
+
+                    let userLat = position.coords.latitude;
+                    let userLon = position.coords.longitude;
+                    let distance = getDistance(UTS_LAT, UTS_LON, userLat, userLon);
+
+                    // 老师特权无视距离
+                    if (distance > MAX_DISTANCE_KM && validStudent.role !== "teacher") {
+                        alert(`❌ 签到失败！系统侦测到你目前不在 UTS 校园范围内。\n\n你目前的距离: ${distance.toFixed(2)} km`);
+                        return; 
+                    }
+
+                    executePinLogic(validStudent);
+                },
+                function(error) {
+                    btn.innerText = originalText;
+                    btn.disabled = false;
+                    alert("❌ 无法签到！请在浏览器弹窗中选择「允许 (Allow)」获取你的 GPS 定位。");
+                },
+                { enableHighAccuracy: true } 
+            );
+        } else {
+            alert("❌ 你的设备或浏览器不支持 GPS 定位。");
+        }
+    }
+
+    function executePinLogic(validStudent) {
+        let myPin;
+        do {
+            myPin = Math.floor(1000 + Math.random() * 9000).toString();
+        } while (myPin === TEACHER_MASTER_PIN);
+
+        if (validStudent.role === "teacher") {
+            alert(`✅ 老师签到成功！系统已激活。\n\n您的专属PIN码是：【 ${myPin} 】\n\n请让学生开始签到。`);
+        } else {
+            if (students.length === 0) {
+                alert("❌ 签到尚未开始！请等待老师 (Desmond) 先进行签到。");
+                return; 
+            }
+
+            let randomIndex = Math.floor(Math.random() * students.length);
+            let targetStudent = students[randomIndex];
+
+            let enteredPin = prompt(`【防代签验证】\n📍 GPS 验证通过！\n\n请向现场的 [ ${targetStudent.name} ] 索取专属 4位数PIN码：`);
+            
+            if (enteredPin !== targetStudent.pin && enteredPin !== TEACHER_MASTER_PIN) {
+                alert("❌ PIN码错误！签到失败。");
+                return; 
+            }
+        }
+
+        let time = new Date().toLocaleTimeString();
+
+        students.push({
+            name: validStudent.name,
+            id: validStudent.id,
+            time: time,
+            status: validStudent.role === "teacher" ? "Lecturer" : "Present",
+            pin: myPin 
+        });
+
+        saveAndRefresh();
+        
+        if (validStudent.role !== "teacher") {
+            alert(`✅ 签到成功！\n\n你的专属PIN码是：【 ${myPin} 】\n\n请记住它！接下来如果有同学被系统抽中，会找你拿这个号码。`);
+        }
+    }
+
+    // ==========================================
+    // 老师特权功能 1：无视规则强行加入学生
+    // ==========================================
+    function teacherOverride() {
+        let name = document.getElementById("studentName").value;
+        let id = document.getElementById("studentID").value;
+
+        if(name === "" || id === "") {
+            alert("请先在输入框填好要强制加入的学生 Name 和 ID！");
+            return;
+        }
+
+        let authPin = prompt("【系统管理员权限】\n请输入讲师密码 (Teacher PIN) 以执行强制签到：");
+        if (authPin !== TEACHER_MASTER_PIN) {
+            alert("❌ 密码错误！权限拒绝。");
+            return;
+        }
+
+        let validStudent = studentDatabase.find(
+            s => s.id.toLowerCase() === id.trim().toLowerCase() &&
+                 s.name.toLowerCase() === name.trim().toLowerCase()
+        );
+
+        if(!validStudent) {
+            alert("学生不在数据库中，请检查拼写。");
+            return;
+        }
+
+        let existing = students.find(s => s.id === validStudent.id);
+        if(existing) {
+            alert("该学生已经在名单里了！");
+            return;
+        }
+
+        let time = new Date().toLocaleTimeString();
+        let myPin;
+        do {
+            myPin = Math.floor(1000 + Math.random() * 9000).toString();
+        } while (myPin === TEACHER_MASTER_PIN);
+
+        students.push({
+            name: validStudent.name,
+            id: validStudent.id,
+            time: time,
+            status: "Present (Manual)", 
+            pin: myPin 
+        });
+
+        saveAndRefresh();
+        alert(`✅ 强制签到成功！【 ${validStudent.name} 】已被加入名单。`);
+    }
+
+    // ==========================================
+    // 老师特权功能 2：删除特定学生的记录
+    // ==========================================
+    function deleteStudent(studentId, studentName) {
+        let authPin = prompt(`【系统管理员权限】\n你确定要删除 [ ${studentName} ] 的签到记录吗？\n\n请输入讲师密码 (Teacher PIN) 确认删除：`);
+        
+        if (authPin === TEACHER_MASTER_PIN) {
+            students = students.filter(s => s.id !== studentId);
+            saveAndRefresh();
+            alert(`✅ 已成功删除 [ ${studentName} ] 的签到记录。`);
+        } else {
+            alert("❌ 密码错误或已取消！权限拒绝。");
+        }
+    }
+
+    // ==========================================
+    // 老师特权功能 3：清空全班记录
+    // ==========================================
+    function resetClass() {
+        let authPin = prompt("【系统管理员权限】\n警告：此操作将清空所有人的签到记录！\n\n请输入讲师密码 (Teacher PIN) 确认清空：");
+        
+        if (authPin === TEACHER_MASTER_PIN) {
+            if(confirm("⚠️ 最后确认：确定要开始一堂新课吗？")) {
+                students = [];
+                saveAndRefresh();
+                alert("✅ 签到记录已彻底清空，新课程准备就绪！");
+            }
+        } else {
+            alert("❌ 密码错误或已取消！权限拒绝。");
+        }
+    }
+
+    // ==========================================
+    // 界面与数据更新
+    // ==========================================
+    function saveAndRefresh() {
+        saveData();
+        updateTable();
+        updateDashboard();
+        document.getElementById("studentName").value = "";
+        document.getElementById("studentID").value = "";
+    }
+
+    function updateTable() {
+        let table = document.getElementById("attendanceTable");
+        table.innerHTML = "";
+
+        students.forEach(s => {
+            let rowColor = s.status === "Lecturer" ? "background-color: #fcf3cf;" : "";
+            let statusStyle = s.status.includes("Manual") ? "color: #f39c12; font-weight: bold;" : "color: green; font-weight: bold;";
+            
+            let row = `
+            <tr style="${rowColor}">
+                <td>${s.name}</td>
+                <td>${s.id}</td>
+                <td>${s.time}</td>
+                <td style="${statusStyle}">${s.status}</td>
+                <td style="color: #e74c3c; font-weight: bold;">${s.pin}</td>
+                <td>
+                    <button class="delete-btn" onclick="deleteStudent('${s.id}', '${s.name}')">Delete</button>
+                </td>
+            </tr>
+            `;
+            table.innerHTML += row;
+        });
+    }
+
+    function updateDashboard() {
+        let totalStudents = studentDatabase.filter(s => s.role === "student").length;
+        let presentStudents = students.filter(s => s.status.includes("Present")).length;
+        let absentStudents = totalStudents - presentStudents;
+
+        document.getElementById("total").innerText = totalStudents;
+        document.getElementById("present").innerText = presentStudents;
+        document.getElementById("absent").innerText = absentStudents;
+
+        generateAIInsight(totalStudents, presentStudents);
+    }
+
+    function generateAIInsight(total, present) {
+        let insightText = document.getElementById("aiInsight");
+        if (total === 0) return; 
+        
+        let percentage = (present / total) * 100;
+
+        if (present === 0) {
+            insightText.innerText = "System ready. Waiting for students to check in.";
+        } else if (percentage === 100) {
+            insightText.innerText = "Excellent! Perfect attendance today. The class is fully present.";
+        } else if (percentage >= 66) {
+            insightText.innerText = `Good turnout. ${percentage.toFixed(0)}% of the class is present.`;
+        } else {
+            insightText.innerText = `Current attendance is ${percentage.toFixed(0)}%. You may want to wait for latecomers.`;
+        }
+    }
+
+    window.onload = function() {
+        updateTable();
+        updateDashboard();
+    };
+</script>
+
+</body>
+</html>
